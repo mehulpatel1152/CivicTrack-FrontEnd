@@ -30,14 +30,20 @@ async function init() {
   renderHeader(complaint);
   renderMap(complaint);
   renderMedia(media);
-  renderDuplicates(complaint, similar);
+  renderDuplicates(id, similar);
   setupActions(id);
 }
 
 function renderHeader(c) {
+  const aiNote = c.aiSuggestedCategory
+    ? `<span class="ai-pill">AI suggested: ${c.aiSuggestedCategory}</span>`
+    : "";
   document.getElementById("reviewHeader").innerHTML = `
-    ${statusBadgeHtml(c.status)}
-    <h1 style="font-size:1.5rem; margin:10px 0 6px;">${escapeHtml(c.title)}</h1>
+    <div class="card-badges">
+      ${statusBadgeHtml(c.status)}
+      ${aiNote}
+    </div>
+    <h1 style="font-size:1.6rem; margin:10px 0 6px;">${escapeHtml(c.title)}</h1>
     <div class="detail-meta-row">
       <span>${CATEGORY_LABELS[c.category] || c.category}</span>
       <span>·</span>
@@ -68,26 +74,48 @@ function renderMedia(media) {
     el.innerHTML = `<div class="locked-note">No photos were submitted with this report.</div>`;
     return;
   }
-  el.innerHTML = `<div class="media-gallery">${media.map((m) => `<img src="${m.filePath}" alt="Submitted photo"/>`).join("")}</div>`;
+  el.innerHTML = `<div class="media-gallery">${media.map((m) => `<img src="${mediaUrl(m.filePath)}" alt="Submitted photo" data-lightbox/>`).join("")}</div>`;
+  el.querySelectorAll("img[data-lightbox]").forEach((img) => {
+    img.addEventListener("click", () => openLightbox(img.src));
+  });
 }
 
-function renderDuplicates(complaint, similar) {
+function renderDuplicates(currentId, similar) {
   const el = document.getElementById("duplicateList");
   if (!similar || similar.length === 0) {
     el.innerHTML = `<div class="locked-note">No similar complaints found nearby. Likely not a duplicate.</div>`;
     return;
   }
   el.innerHTML = `<div class="duplicate-list">${similar
-    .map((c) => {
-      const dist = distanceKm(complaint.latitude, complaint.longitude, c.latitude, c.longitude);
+    .map((item) => {
+      const c = item.complaint || item;
+      const pct = item.similarity != null ? `${Math.round(item.similarity * 100)}% match` : "";
+      const dist = item.distanceKm != null
+        ? `${item.distanceKm.toFixed(2)} km away`
+        : `${distanceKm(currentComplaint.latitude, currentComplaint.longitude, c.latitude, c.longitude).toFixed(2)} km away`;
       return `
-        <a class="duplicate-item" href="verifier-review.html?id=${c.id}" style="text-decoration:none; color:var(--ink);">
-          <span>${escapeHtml(c.title)} — ${STATUS_LABELS[c.status]}</span>
-          <span class="dist">${dist.toFixed(2)} km away</span>
-        </a>
+        <div class="duplicate-item">
+          <div>
+            <a href="detail.html?id=${c.id}" target="_blank" style="text-decoration:none; color:var(--ink); font-weight:600;">
+              ${escapeHtml(c.title)}
+            </a>
+            <div class="dist">${STATUS_LABELS[c.status] || c.status} · ${pct} · ${dist}</div>
+          </div>
+          <button type="button" class="btn-merge" data-master-id="${c.id}">Merge into this</button>
+        </div>
       `;
     })
     .join("")}</div>`;
+
+  el.querySelectorAll(".btn-merge").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const masterId = btn.dataset.masterId;
+      if (!confirm("Merge this pending report into the selected complaint? Upvotes, photos, and comments will be moved to it.")) {
+        return;
+      }
+      await runAction(() => apiRequest(`/api/complaints/${currentId}/merge/${masterId}`, { method: "POST" }));
+    });
+  });
 }
 
 function setupActions(id) {

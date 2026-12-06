@@ -2,64 +2,135 @@ requireRole("AUTHORITY");
 
 async function init() {
   try {
-    const [statsRes, allRes] = await Promise.all([
-      apiRequest("/api/complaints/dashboard"),
-      apiRequest("/api/complaints?size=500"),
-    ]);
-    const stats = await statsRes.json();
-    const allPage = await allRes.json();
+    const res = await apiRequest("/api/complaints/analytics");
+    const analytics = await res.json();
 
-    renderStats(stats);
-    renderWorkload(allPage.content || []);
+    renderStats(analytics);
+    renderHeatmap(analytics.heatmapPoints || []);
+    renderCategoryChart(analytics.byCategory || {});
+    renderDepartmentMetrics(analytics.departmentMetrics || []);
   } catch (err) {
     document.getElementById("dashboardRoot").innerHTML =
       `<div class="empty-state">Couldn't load dashboard data — check your connection to the backend.</div>`;
   }
 }
 
-function renderStats(stats) {
+function renderStats(a) {
   const cards = [
-    { label: "Total", value: stats.total, color: "var(--ink)" },
-    { label: "Pending", value: stats.pending, color: "var(--signal-amber)" },
-    { label: "Verified", value: stats.verified, color: "var(--civic-blue)" },
-    { label: "Assigned", value: stats.assigned, color: "var(--civic-blue-light)" },
-    { label: "In progress", value: stats.inProgress, color: "var(--signal-amber)" },
-    { label: "Done", value: stats.done, color: "#7FB88A" },
-    { label: "Completed", value: stats.completed, color: "var(--route-green)" },
+    { label: "Total", value: a.total, color: "var(--slate-900)" },
+    { label: "Pending", value: a.pending, color: "var(--amber)" },
+    { label: "Verified", value: a.verified, color: "var(--primary)" },
+    { label: "Assigned", value: a.assigned, color: "var(--primary-hover)" },
+    { label: "In progress", value: a.inProgress, color: "var(--amber)" },
+    { label: "Done", value: a.done, color: "#10B981" },
+    { label: "Completed", value: a.completed, color: "var(--emerald)" },
+    { label: "Escalated", value: a.escalated, color: "var(--rose)" },
+    { label: "Merged", value: a.merged, color: "var(--slate-500)" },
+    { label: "Avg rating", value: a.averageRating != null ? `${a.averageRating} ★` : "—", color: "#F59E0B" },
   ];
   document.getElementById("statsGrid").innerHTML = cards
     .map((c) => `<div class="dashboard-stat"><div class="num" style="color:${c.color}">${c.value}</div><div class="label">${c.label}</div></div>`)
     .join("");
 }
 
-function renderWorkload(allComplaints) {
-  const counts = {};
-  allComplaints.forEach((c) => {
-    if (["ASSIGNED", "IN_PROGRESS"].includes(c.status)) {
-      const dept = c.departmentName || "Unassigned";
-      counts[dept] = (counts[dept] || 0) + 1;
-    }
+function renderHeatmap(points) {
+  const map = L.map("heatmapMap").setView([22.9734, 78.6569], 5);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap contributors",
+  }).addTo(map);
+
+  if (!points || points.length === 0) return;
+
+  const heatCoords = points.map((p) => [p.latitude, p.longitude, p.intensity || 0.7]);
+  if (typeof L.heatLayer === "function") {
+    L.heatLayer(heatCoords, { radius: 26, blur: 18, maxZoom: 15 }).addTo(map);
+  } else {
+    points.forEach((p) => {
+      L.circleMarker([p.latitude, p.longitude], { radius: 7, color: "#DC2626", fillOpacity: 0.6 }).addTo(map);
+    });
+  }
+
+  const bounds = L.latLngBounds(points.map((p) => [p.latitude, p.longitude]));
+  map.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
+}
+
+function renderCategoryChart(byCategory) {
+  const canvas = document.getElementById("categoryChart");
+  if (!canvas || typeof Chart === "undefined") return;
+
+  const labels = Object.keys(byCategory).map((k) => CATEGORY_LABELS[k] || k);
+  const values = Object.values(byCategory);
+
+  new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: "Complaints",
+          data: values,
+          backgroundColor: ["#2563EB", "#D97706", "#0EA5E9", "#DC2626", "#64748B"],
+          borderRadius: 6,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, ticks: { precision: 0 } },
+      },
+    },
   });
+}
 
-  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  const max = entries.length ? entries[0][1] : 1;
-
+function renderDepartmentMetrics(metrics) {
   const el = document.getElementById("workloadList");
-  if (entries.length === 0) {
-    el.innerHTML = `<div class="locked-note">No active assignments right now.</div>`;
+  if (!metrics || metrics.length === 0) {
+    el.innerHTML = `<div class="locked-note">No department metrics yet.</div>`;
     return;
   }
-  el.innerHTML = entries
-    .map(
-      ([name, count]) => `
-      <div class="workload-row">
-        <div class="workload-name">${escapeHtml(name)}</div>
-        <div class="workload-bar-track"><div class="workload-bar-fill" style="width:${(count / max) * 100}%"></div></div>
-        <div class="workload-count">${count}</div>
-      </div>
-    `
-    )
-    .join("");
+
+  const maxActive = Math.max(1, ...metrics.map((m) => m.activeCount || 0));
+
+  el.innerHTML = `
+    <table class="user-table">
+      <thead>
+        <tr>
+          <th>Department</th>
+          <th>Active load</th>
+          <th>Completed</th>
+          <th>Escalated</th>
+          <th>Avg resolution</th>
+          <th>Avg rating</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${metrics
+          .map(
+            (m) => `
+          <tr>
+            <td><strong>${escapeHtml(m.departmentName)}</strong></td>
+            <td>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <div class="workload-bar-track" style="flex:1; min-width:80px;">
+                  <div class="workload-bar-fill" style="width:${((m.activeCount || 0) / maxActive) * 100}%"></div>
+                </div>
+                <span class="workload-count">${m.activeCount}</span>
+              </div>
+            </td>
+            <td>${m.completedCount}</td>
+            <td style="color:${m.escalatedCount > 0 ? "var(--rose)" : "inherit"}; font-weight:${m.escalatedCount > 0 ? "600" : "400"};">${m.escalatedCount}</td>
+            <td>${m.avgResolutionHours != null ? m.avgResolutionHours + " hrs" : "—"}</td>
+            <td>${m.avgRating != null ? m.avgRating + " ★" : "—"}</td>
+          </tr>
+        `
+          )
+          .join("")}
+      </tbody>
+    </table>
+  `;
 }
 
 init();

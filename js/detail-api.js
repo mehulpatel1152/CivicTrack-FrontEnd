@@ -29,3 +29,18 @@ async function fetchComplaint(complaintId) {
 async function upvoteComplaint(complaintId) {
   return apiRequest(`/api/complaints/${complaintId}/upvote`, { method: "POST" });
 }
+
+async function rateComplaintApi(complaintId, rating, feedback) {
+  const res = await apiRequest(`/api/complaints/${complaintId}/rate`, {
+    method: "POST",
+    body: { rating, feedback },
+  });
+  return res.json();
+}
+
+async function reopenComplaintApi(complaintId, reason) {
+  const res = await apiRequest(`/api/complaints/${complaintId}/reopen?reason=${encodeURIComponent(reason)}`, {
+    method: "POST",
+  });
+  return res.json();
+}

@@ -34,7 +34,10 @@
       </div>
 
       <div class="field">
-        <label for="category">Category</label>
+        <div class="label-row">
+          <label for="category">Category</label>
+          <button type="button" class="btn-ai-chip" id="aiSuggestBtn">✨ Auto-detect</button>
+        </div>
         <select id="category" required>
           <option value="ROAD">Road</option>
           <option value="GARBAGE">Garbage</option>
@@ -42,6 +45,7 @@
           <option value="ELECTRICITY">Electricity</option>
           <option value="OTHER">Other</option>
         </select>
+        <div class="ai-hint" id="aiHint" style="display:none;"></div>
       </div>
     </div>
 
@@ -49,11 +53,12 @@
       <span class="eyebrow">Step 2</span>
       <h3>Where is it?</h3>
 
-      <p class="location-hint">Click the map to drop a pin, drag it to fine-tune, or use your current location.</p>
+      <p class="location-hint">Click the map to drop a pin, drag it to fine-tune, or use your current location. Address fields auto-fill automatically.</p>
       <button type="button" class="btn-locate" id="detectBtn" style="width:auto; padding:9px 16px; margin-bottom:12px;">Use my current location</button>
 
       <div id="pickerMap"></div>
       <div class="coord-display" id="coordDisplay">No location set yet</div>
+      <div class="ai-hint" id="geocodeHint" style="display:none; margin-bottom:10px;"></div>
       <input type="hidden" id="latitude" />
       <input type="hidden" id="longitude" />
 

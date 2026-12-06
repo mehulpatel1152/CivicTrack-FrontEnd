@@ -1,6 +1,6 @@
 // CivicTrack API wrapper
-// Uses localhost while developing; swap RENDER_BACKEND_URL once deployed.
-const RENDER_BACKEND_URL = "https://civictrack-backend-5m2j.onrender.com"; // ← replace with your actual Render URL after step 3 below
+// Uses localhost while developing; uses Render URL once deployed.
+const RENDER_BACKEND_URL = "https://civictrack-backend-5m2j.onrender.com";
 const API_BASE = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
   ? "http://localhost:8080"
   : RENDER_BACKEND_URL;
@@ -64,6 +64,21 @@ function saveSession(token) {
   localStorage.setItem("civictrack_role", payload.role);
 }
 
+function getCurrentRole() {
+  return (localStorage.getItem("civictrack_role") || "").replace("ROLE_", "");
+}
+
+function getDefaultLandingPage(role = getCurrentRole()) {
+  const routes = {
+    USER: "home.html",
+    VERIFIER: "verifier-queue.html",
+    AUTHORITY: "authority-dashboard.html",
+    DEPARTMENT: "department-queue.html",
+    ADMIN: "admin-users.html",
+  };
+  return routes[role] || "home.html";
+}
+
 function isLoggedIn() {
   return !!localStorage.getItem("civictrack_token");
 }
@@ -73,4 +88,38 @@ function logout() {
   localStorage.removeItem("civictrack_email");
   localStorage.removeItem("civictrack_role");
   window.location.href = "login.html";
+}
+
+async function suggestCategoryApi(title, description) {
+  const res = await apiRequest("/api/complaints/suggest-category", {
+    method: "POST",
+    body: { title, description },
+  });
+  return res.json();
+}
+
+async function checkDuplicatesApi(payload) {
+  const res = await apiRequest("/api/complaints/check-duplicates", {
+    method: "POST",
+    body: payload,
+  });
+  return res.json();
+}
+
+async function fetchNotificationsApi() {
+  const res = await apiRequest("/api/notifications");
+  return res.json();
+}
+
+async function fetchUnreadCountApi() {
+  const res = await apiRequest("/api/notifications/unread-count");
+  return res.json();
+}
+
+async function markNotificationReadApi(id) {
+  return apiRequest(`/api/notifications/${id}/read`, { method: "POST" });
+}
+
+async function markAllNotificationsReadApi() {
+  return apiRequest("/api/notifications/read-all", { method: "POST" });
 }

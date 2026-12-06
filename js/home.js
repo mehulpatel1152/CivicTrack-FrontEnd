@@ -84,7 +84,9 @@ function applyFilters() {
     results = results.filter((c) => c._distance != null && c._distance <= radius);
   }
 
-  if (sort === "nearest" && userLocation) {
+  if (sort === "priority") {
+    results.sort((a, b) => (b.priorityScore || 0) - (a.priorityScore || 0));
+  } else if (sort === "nearest" && userLocation) {
     results.sort((a, b) => a._distance - b._distance);
   } else if (sort === "title") {
     results.sort((a, b) => a.title.localeCompare(b.title));

@@ -65,15 +65,18 @@ function renderMedia(media) {
 
   let html = `<div class="media-subhead">Before</div>`;
   html += before.length
-    ? `<div class="media-gallery">${before.map((m) => `<img src="${m.filePath}" alt="Before"/>`).join("")}</div>`
+    ? `<div class="media-gallery">${before.map((m) => `<img src="${mediaUrl(m.filePath)}" alt="Before" data-lightbox/>`).join("")}</div>`
     : `<div class="locked-note">No before-photos submitted.</div>`;
 
   html += `<div class="media-subhead">After</div>`;
   html += after.length
-    ? `<div class="media-gallery">${after.map((m) => `<img src="${m.filePath}" alt="After"/>`).join("")}</div>`
+    ? `<div class="media-gallery">${after.map((m) => `<img src="${mediaUrl(m.filePath)}" alt="After" data-lightbox/>`).join("")}</div>`
     : `<div class="locked-note">No after-photos submitted — consider sending this back.</div>`;
 
   el.innerHTML = html;
+  el.querySelectorAll("img[data-lightbox]").forEach((img) => {
+    img.addEventListener("click", () => openLightbox(img.src));
+  });
 }
 
 function actionLabel(action) {

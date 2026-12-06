@@ -1,13 +1,14 @@
 // Shared across home.html, list.html, my-complaints.html, detail pages.
 
 const STATUS_COLORS = {
-  PENDING: "#E8A23D",
-  VERIFIED: "#1B4B6B",
-  ASSIGNED: "#2E6E97",
-  IN_PROGRESS: "#E8A23D",
-  DONE: "#7FB88A",
-  COMPLETED: "#3E8E5A",
-  REJECTED: "#C1462F",
+  PENDING: "#D97706",
+  VERIFIED: "#2563EB",
+  ASSIGNED: "#1D4ED8",
+  IN_PROGRESS: "#D97706",
+  DONE: "#10B981",
+  COMPLETED: "#059669",
+  REJECTED: "#DC2626",
+  MERGED: "#64748B",
 };
 
 const STATUS_LABELS = {
@@ -18,6 +19,7 @@ const STATUS_LABELS = {
   DONE: "Done",
   COMPLETED: "Completed",
   REJECTED: "Rejected",
+  MERGED: "Merged",
 };
 
 const CATEGORY_LABELS = {
@@ -28,8 +30,6 @@ const CATEGORY_LABELS = {
   OTHER: "Other",
 };
 
-/** Fetch a large page of complaints. Filtering/sorting happens client-side
- *  since the backend doesn't yet expose combined category+status query params. */
 async function fetchAllComplaints() {
   const res = await apiRequest("/api/complaints?size=200&page=0");
   const page = await res.json();
@@ -56,7 +56,11 @@ async function fetchUpvoteCount(complaintId) {
   }
 }
 
-/** Haversine distance in km between two points, computed client-side for display. */
+function mediaUrl(path) {
+  if (!path) return "";
+  return path.startsWith("http://") || path.startsWith("https://") ? path : `${API_BASE}${path}`;
+}
+
 function distanceKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -68,39 +72,47 @@ function distanceKm(lat1, lng1, lat2, lng2) {
 }
 
 function statusBadgeHtml(status) {
-  return `<span class="card-badge" style="background:${STATUS_COLORS[status] || "#6B6F6A"}">${STATUS_LABELS[status] || status}</span>`;
+  return `<span class="card-badge" style="background:${STATUS_COLORS[status] || "#64748B"}">${STATUS_LABELS[status] || status}</span>`;
 }
 
-const PRIORITY_COLORS = { HIGH: "#C1462F", MEDIUM: "#E8A23D", LOW: "#3E8E5A" };
+const PRIORITY_COLORS = { HIGH: "#DC2626", MEDIUM: "#D97706", LOW: "#059669" };
 
-/** Only complaints that have been verified have a priority — safely returns nothing before that. */
 function priorityBadgeHtml(priority, dueDate) {
   if (!priority) return "";
   const overdue = dueDate && new Date(dueDate) < new Date();
   const label = overdue ? "OVERDUE" : priority;
-  const color = overdue ? "#C1462F" : PRIORITY_COLORS[priority] || "#6B6F6A";
-  return `<span class="card-badge" style="background:${color}; margin-left:6px;">${label}</span>`;
+  const color = overdue ? "#DC2626" : PRIORITY_COLORS[priority] || "#64748B";
+  return `<span class="card-badge" style="background:${color};">${label}</span>`;
 }
 
-/** Overdue complaints that have been flagged by the escalation job. */
 function escalatedBadgeHtml(escalated) {
   if (!escalated) return "";
-  return `<span class="card-badge" style="background:#8B1E1E; margin-left:6px;">⚠ ESCALATED</span>`;
+  return `<span class="card-badge" style="background:#991B1B;">⚠ ESCALATED</span>`;
 }
 
-/** Renders one complaint as a card. `distance` is optional (km, number or null). */
 function complaintCardHtml(c, distance) {
   const distanceText = distance != null ? `${distance.toFixed(1)} km away` : (c.area || "Location on file");
+  const ratingText = c.citizenRating ? ` · ★ ${c.citizenRating}/5` : "";
   return `
     <a class="complaint-card" href="detail.html?id=${c.id}">
-      <div class="card-status-strip" style="background:${STATUS_COLORS[c.status] || "#6B6F6A"}"></div>
+      <div class="card-status-strip" style="background:${STATUS_COLORS[c.status] || "#64748B"}"></div>
       <div class="card-body">
-        ${statusBadgeHtml(c.status)}${priorityBadgeHtml(c.priority, c.dueDate)}${escalatedBadgeHtml(c.escalated)}
+        <div class="card-badges">
+          ${statusBadgeHtml(c.status)}${priorityBadgeHtml(c.priority, c.dueDate)}${escalatedBadgeHtml(c.escalated)}
+        </div>
         <div class="card-title">${escapeHtml(c.title)}</div>
-        <div class="card-meta">${CATEGORY_LABELS[c.category] || c.category} · ${distanceText}</div>
+        <div class="card-meta">${CATEGORY_LABELS[c.category] || c.category} · ${distanceText}${ratingText}</div>
       </div>
     </a>
   `;
+}
+
+function openLightbox(src) {
+  const overlay = document.createElement("div");
+  overlay.className = "lightbox-overlay";
+  overlay.innerHTML = `<img src="${src}" alt="Full size preview"/>`;
+  overlay.addEventListener("click", () => overlay.remove());
+  document.body.appendChild(overlay);
 }
 
 function escapeHtml(str) {

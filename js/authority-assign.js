@@ -15,7 +15,11 @@ async function init() {
     const allPage = await allRes.json();
 
     computeWorkload(allPage.content || []);
-    render(page.content || []);
+    const sorted = (page.content || []).sort((a, b) => {
+      if (a.escalated !== b.escalated) return a.escalated ? -1 : 1;
+      return (b.priorityScore || 0) - (a.priorityScore || 0);
+    });
+    render(sorted);
   } catch (err) {
     document.getElementById("assignGrid").innerHTML =
       `<div class="empty-state">Couldn't load the assignment queue — check your connection to the backend.</div>`;
@@ -31,6 +35,16 @@ function computeWorkload(allComplaints) {
   });
 }
 
+function buildDeptOptions(suggestedDept) {
+  const hintLower = (suggestedDept || "").toLowerCase();
+  return departments
+    .map((d) => {
+      const selected = hintLower && d.name.toLowerCase().includes(hintLower.split(" ")[0]) ? "selected" : "";
+      return `<option value="${d.id}" ${selected}>${escapeHtml(d.name)} (${workloadByDept[d.name] || 0} active)</option>`;
+    })
+    .join("");
+}
+
 function render(complaints) {
   document.getElementById("resultCount").textContent = `${complaints.length} verified, awaiting assignment`;
 
@@ -40,21 +54,20 @@ function render(complaints) {
     return;
   }
 
-  const deptOptions = departments
-    .map((d) => `<option value="${d.id}">${escapeHtml(d.name)} (${workloadByDept[d.name] || 0} active)</option>`)
-    .join("");
-
   grid.innerHTML = complaints
     .map(
       (c) => `
       <div class="assign-card" data-id="${c.id}">
-        ${statusBadgeHtml(c.status)}
-        ${priorityBadgeHtml(c.priority, c.dueDate)}
+        <div class="card-badges">
+          ${statusBadgeHtml(c.status)}${priorityBadgeHtml(c.priority, c.dueDate)}${escalatedBadgeHtml(c.escalated)}
+          ${c.priorityScore ? `<span class="priority-chip">Score ${Math.round(c.priorityScore)}</span>` : ""}
+        </div>
         <div class="card-title">${escapeHtml(c.title)}</div>
         <div class="card-meta">${CATEGORY_LABELS[c.category] || c.category} · ${escapeHtml(c.area || "No area listed")}</div>
-        <a href="detail.html?id=${c.id}" target="_blank" style="font-family:var(--font-mono); font-size:0.7rem; color:var(--civic-blue); text-decoration:none;">View full details ↗</a>
+        ${c.aiSuggestedDepartment ? `<div class="ai-hint">AI route hint: ${escapeHtml(c.aiSuggestedDepartment)}</div>` : ""}
+        <a href="detail.html?id=${c.id}" target="_blank" style="font-family:var(--font-mono); font-size:0.74rem; color:var(--primary); text-decoration:none; font-weight:600;">View full details ↗</a>
         <div class="assign-row">
-          <select class="dept-select">${deptOptions}</select>
+          <select class="dept-select">${buildDeptOptions(c.aiSuggestedDepartment)}</select>
           <button class="btn-assign">Assign</button>
         </div>
       </div>

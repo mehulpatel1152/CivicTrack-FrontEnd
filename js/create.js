@@ -4,6 +4,8 @@ const MAX_SIZE = 5 * 1024 * 1024; // 5MB, mirrors backend limit
 let pickerMap;
 let pickerMarker;
 let selectedFiles = [];
+let aiTimer = null;
+let duplicateCheckTimer = null;
 
 function initMap() {
   pickerMap = L.map("pickerMap").setView([22.9734, 78.6569], 5);
@@ -32,7 +34,83 @@ function setLocation(lat, lng) {
     });
   }
   pickerMap.setView([lat, lng], 15);
-  checkDuplicates();
+  reverseGeocode(lat, lng);
+  scheduleDuplicateCheck();
+}
+
+async function reverseGeocode(lat, lng) {
+  const hint = document.getElementById("geocodeHint");
+  if (!hint) return;
+  hint.style.display = "block";
+  hint.textContent = "Looking up street & area…";
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`,
+      { headers: { Accept: "application/json" } }
+    );
+    if (!res.ok) throw new Error("Geocode failed");
+    const data = await res.json();
+    const addr = data.address || {};
+
+    const areaVal = addr.suburb || addr.neighbourhood || addr.city_district || addr.town || addr.village || addr.city || "";
+    const roadVal = addr.road || addr.pedestrian || addr.residential || "";
+    const pinVal = addr.postcode || "";
+
+    if (areaVal) document.getElementById("area").value = areaVal;
+    if (roadVal) document.getElementById("road").value = roadVal;
+    if (pinVal) document.getElementById("pincode").value = pinVal;
+
+    hint.textContent = areaVal || roadVal || pinVal
+      ? "Address auto-filled from map pin (editable)."
+      : "No street name returned for this point — you can enter details manually.";
+  } catch (_) {
+    hint.textContent = "Couldn't auto-fill address — you can type Area/Road/Pincode manually.";
+  }
+}
+
+function setupAiHelpers() {
+  const titleEl = document.getElementById("title");
+  const descEl = document.getElementById("description");
+  const btn = document.getElementById("aiSuggestBtn");
+
+  const triggerSuggest = () => {
+    clearTimeout(aiTimer);
+    aiTimer = setTimeout(runAiSuggest, 600);
+  };
+
+  titleEl.addEventListener("input", () => {
+    triggerSuggest();
+    scheduleDuplicateCheck();
+  });
+  descEl.addEventListener("input", () => {
+    triggerSuggest();
+    scheduleDuplicateCheck();
+  });
+  if (btn) btn.addEventListener("click", runAiSuggest);
+}
+
+async function runAiSuggest() {
+  const title = document.getElementById("title").value.trim();
+  const description = document.getElementById("description").value.trim();
+  const hint = document.getElementById("aiHint");
+  const btn = document.getElementById("aiSuggestBtn");
+  if (!title && !description) return;
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await suggestCategoryApi(title, description);
+    if (res.category) {
+      document.getElementById("category").value = res.category;
+      const pct = Math.round((res.confidence || 0.5) * 100);
+      if (hint) {
+        hint.style.display = "block";
+        hint.textContent = `AI suggested ${res.category} (${pct}% confidence) · Route: ${res.suggestedDepartment || "General"}`;
+      }
+    }
+  } catch (_) {
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function useMyLocationForCreate() {
@@ -54,8 +132,6 @@ function useMyLocationForCreate() {
   );
 }
 
-let duplicateCheckTimer = null;
-
 function scheduleDuplicateCheck() {
   clearTimeout(duplicateCheckTimer);
   duplicateCheckTimer = setTimeout(checkDuplicates, 500);
@@ -63,23 +139,20 @@ function scheduleDuplicateCheck() {
 
 async function checkDuplicates() {
   const title = document.getElementById("title").value.trim();
-  const lat = document.getElementById("latitude").value;
-  const lng = document.getElementById("longitude").value;
+  const description = document.getElementById("description").value.trim();
+  const lat = parseFloat(document.getElementById("latitude").value);
+  const lng = parseFloat(document.getElementById("longitude").value);
   const box = document.getElementById("duplicateCheck");
 
-  if (!title || title.length < 4 || !lat || !lng) {
+  if (!title || title.length < 4 || isNaN(lat) || isNaN(lng)) {
     box.style.display = "none";
     return;
   }
 
   try {
-    const res = await apiRequest(
-      `/api/complaints/check-duplicates?title=${encodeURIComponent(title)}&lat=${lat}&lng=${lng}`
-    );
-    const matches = await res.json();
+    const matches = await checkDuplicatesApi({ title, description, latitude: lat, longitude: lng });
     renderDuplicates(matches);
   } catch (err) {
-    console.error("Duplicate check failed:", err.message);
     box.style.display = "none";
   }
 }
@@ -96,32 +169,34 @@ function renderDuplicates(matches) {
   const lng = parseFloat(document.getElementById("longitude").value);
 
   box.innerHTML = `
-    <p style="font-weight:600; font-size:0.88rem; margin-bottom:10px;">
+    <p style="font-weight:700; font-size:0.9rem; margin:0 0 10px;">
       ⚠ Found ${matches.length} similar report${matches.length === 1 ? "" : "s"} nearby — is one of these the same issue?
     </p>
     <div class="duplicate-list">
       ${matches
-        .map((m) => {
-          const dist = distanceKm(lat, lng, m.latitude, m.longitude);
+        .map((item) => {
+          const m = item.complaint || item;
+          const dist = item.distanceKm != null ? item.distanceKm : distanceKm(lat, lng, m.latitude, m.longitude);
+          const sim = item.similarity != null ? ` · ${Math.round(item.similarity * 100)}% match` : "";
           return `
         <div class="duplicate-item" style="flex-direction:column; align-items:stretch; gap:8px;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
             <div>
               <div style="font-weight:600;">${escapeHtml(m.title)}</div>
-              <div class="dist" style="margin-top:2px;">
-                ${statusBadgeHtml(m.status)} · ${CATEGORY_LABELS[m.category] || m.category} · ${dist.toFixed(2)} km away · ${m.upvoteCount || 0} upvote${m.upvoteCount === 1 ? "" : "s"}
+              <div class="dist" style="margin-top:4px;">
+                ${statusBadgeHtml(m.status)} · ${CATEGORY_LABELS[m.category] || m.category} · ${dist.toFixed(2)} km away${sim} · ${m.upvoteCount || 0} upvote${m.upvoteCount === 1 ? "" : "s"}
               </div>
             </div>
-            <a href="detail.html?id=${m.id}" target="_blank" style="font-family:var(--font-mono); font-size:0.7rem; color:var(--civic-blue); white-space:nowrap;">View details ↗</a>
+            <a href="detail.html?id=${m.id}" target="_blank" style="font-family:var(--font-mono); font-size:0.74rem; color:var(--primary); white-space:nowrap; text-decoration:none; font-weight:600;">View details ↗</a>
           </div>
-          ${m.description ? `<div style="font-size:0.82rem; color:var(--ink-soft);">${escapeHtml(m.description)}</div>` : ""}
+          ${m.description ? `<div style="font-size:0.84rem; color:var(--ink-soft);">${escapeHtml(m.description)}</div>` : ""}
           <button type="button" class="btn-assign" data-upvote-id="${m.id}" style="align-self:flex-start; padding:6px 14px;">Upvote instead</button>
         </div>
       `;
         })
         .join("")}
     </div>
-    <p style="font-size:0.75rem; color:var(--ink-soft); margin-top:10px;">Not the same issue? Just continue filling out the form below.</p>
+    <p style="font-size:0.78rem; color:var(--ink-soft); margin:10px 0 0;">Not the same issue? Just continue filling out the form below.</p>
   `;
 
   box.querySelectorAll("[data-upvote-id]").forEach((btn) => {
@@ -252,5 +327,5 @@ function setupForm() {
 initMap();
 setupDropzone();
 setupForm();
+setupAiHelpers();
 document.getElementById("detectBtn").addEventListener("click", useMyLocationForCreate);
-document.getElementById("title").addEventListener("input", scheduleDuplicateCheck);

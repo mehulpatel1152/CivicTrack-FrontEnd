@@ -20,7 +20,7 @@ function setLoading(button, loading, idleText) {
 
 // Redirect away from auth pages if already logged in.
 if (isLoggedIn() && (document.getElementById("loginForm") || document.getElementById("signupForm"))) {
-  window.location.href = "home.html";
+  window.location.href = getDefaultLandingPage();
 }
 
 // ---- Login ----
@@ -38,7 +38,7 @@ if (loginForm) {
     try {
       const token = await loginRequest(email, password);
       saveSession(token);
-      window.location.href = "home.html";
+      window.location.href = getDefaultLandingPage();
     } catch (err) {
       showError(err.message || "Invalid email or password.");
       setLoading(btn, false, "Log in");
